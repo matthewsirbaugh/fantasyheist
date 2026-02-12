@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { COLORS } from "../../constants/colors.js";
 import { CLASS_DATA } from "../../constants/gameConstants.js";
+import { SET_ABILITY_SLOT } from "../../state/actionTypes.js";
 
 export default function CharacterCard({ cls, unit, charges, dispatch, setPlacingUnit, placingUnit }) {
   const data = CLASS_DATA[cls];
-  const [tooltip, setTooltip] = useState(false);
+  const [showTooltip, setShowTooltip] = useState(false);
   const slots = Array.isArray(charges) ? charges : [charges >= 1, charges >= 2];
 
   const handleToggleSlot = (slotIndex) => {
-    dispatch({ type: "SET_ABILITY_SLOT", cls, slotIndex });
+    dispatch({ type: SET_ABILITY_SLOT, cls, slotIndex });
   };
 
   const handleClickToken = (e) => {
@@ -37,7 +38,7 @@ export default function CharacterCard({ cls, unit, charges, dispatch, setPlacing
         gap: 4,
         backdropFilter: "blur(12px)",
         position: "relative",
-        zIndex: tooltip ? 50 : 1,
+        zIndex: showTooltip ? 50 : 1,
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 28 }}>
@@ -62,8 +63,8 @@ export default function CharacterCard({ cls, unit, charges, dispatch, setPlacing
         <span style={{ color: COLORS.text, fontSize: 12, fontWeight: 600, fontFamily: "monospace", lineHeight: 1.4, flex: 1 }}>{data.ability}</span>
         <div
           style={{ display: "flex", gap: 4, width: 64, flexShrink: 0, position: "relative" }}
-          onMouseEnter={() => setTooltip(true)}
-          onMouseLeave={() => setTooltip(false)}
+          onMouseEnter={() => setShowTooltip(true)}
+          onMouseLeave={() => setShowTooltip(false)}
         >
           {[0, 1].map((i) => (
             <button
@@ -91,7 +92,7 @@ export default function CharacterCard({ cls, unit, charges, dispatch, setPlacing
               {data.abilityIcon}
             </button>
           ))}
-          {tooltip && (
+          {showTooltip && (
             <div
               style={{
                 position: "absolute",

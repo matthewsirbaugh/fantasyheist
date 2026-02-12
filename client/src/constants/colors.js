@@ -13,6 +13,26 @@ export const COLORS = {
   stoneGrain: "#6b7280",
   stoneHighlight: "rgba(180, 185, 200, 0.2)",
   stoneMortar: "#3a3f4a",
+  // Grass
+  grass: "#4a7c3f",
+  grassStroke: "#3d6b34",
+  grassHighlight: "rgba(140, 200, 100, 0.25)",
+  // Dirt
+  dirt: "#8B7355",
+  dirtStroke: "#6B5740",
+  dirtHighlight: "rgba(180, 160, 130, 0.2)",
+  // Water
+  water: "#2a6fa8",
+  waterStroke: "#1e5a8a",
+  waterHighlight: "rgba(100, 180, 255, 0.3)",
+  // Lava
+  lava: "#c43c00",
+  lavaStroke: "#a02e00",
+  lavaHighlight: "rgba(255, 200, 50, 0.35)",
+  // Maroon carpet
+  carpet: "#6b1c3a",
+  carpetStroke: "#4d1329",
+  carpetHighlight: "rgba(200, 100, 140, 0.25)",
   // Legacy
   blue: "rgba(56, 140, 255, 0.3)",
   blueBorder: "rgba(56, 140, 255, 0.7)",
@@ -42,10 +62,23 @@ export const COLORS = {
   doorBrown: "#8B6914",
   doorBrownDark: "#6B4F10",
   doorOutline: "#4a3508",
-  // Diamond loot
-  diamond: "#60a5fa",
-  diamondHighlight: "#bfdbfe",
-  diamondStroke: "#3b82f6",
+  // Silver door/key
+  doorSilver: "#C0C0C0",
+  doorSilverDark: "#808080",
+  doorSilverOutline: "#505050",
+  doorSilverBrown: "#6B6B6B",
+  // Sapphire loot (deep blue)
+  diamond: "#2563eb",
+  diamondHighlight: "#93c5fd",
+  diamondStroke: "#1d4ed8",
+  // Emerald loot (dark green)
+  emerald: "#059669",
+  emeraldHighlight: "#6ee7b7",
+  emeraldStroke: "#047857",
+  // Ruby loot (blood red)
+  ruby: "#dc2626",
+  rubyHighlight: "#fca5a5",
+  rubyStroke: "#991b1b",
   text: "#e2e8f0",
   panelBg: "rgba(15, 17, 25, 0.92)",
   cardBg: "rgba(22, 26, 40, 0.95)",
@@ -68,6 +101,7 @@ export const PIECE_COLORS = {
   enemy:   { fill: "rgba(255, 68, 68, 0.3)",  border: "rgba(255, 68, 68, 0.7)",  solid: "#ff4444" },
   none:    { fill: "rgba(156, 163, 175, 0.3)", border: "rgba(156, 163, 175, 0.7)", solid: "#9ca3af" },
   door:    { fill: "rgba(255, 215, 0, 0.3)",  border: "rgba(139, 105, 20, 0.7)", solid: "#FFD700" },
+  silver:  { fill: "rgba(192, 192, 192, 0.3)", border: "rgba(128, 128, 128, 0.7)", solid: "#C0C0C0" },
   // Legacy fallbacks
   blue:    { fill: "rgba(56, 140, 255, 0.3)", border: "rgba(56, 140, 255, 0.7)", solid: "#388fff" },
   red:     { fill: "rgba(255, 68, 68, 0.3)",  border: "rgba(255, 68, 68, 0.7)",  solid: "#ff4444" },

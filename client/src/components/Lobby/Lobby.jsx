@@ -3,11 +3,11 @@ import { COLORS } from "../../constants/colors.js";
 
 export default function Lobby({ onCreateRoom, onJoinRoom, error }) {
   const [joinCode, setJoinCode] = useState("");
-  const [joining, setJoining] = useState(false);
+  const [isJoining, setIsJoining] = useState(false);
 
   const handleJoin = () => {
     if (joinCode.length === 4) {
-      setJoining(true);
+      setIsJoining(true);
       onJoinRoom(joinCode.toUpperCase());
     }
   };
@@ -116,7 +116,7 @@ export default function Lobby({ onCreateRoom, onJoinRoom, error }) {
             />
             <button
               onClick={handleJoin}
-              disabled={joinCode.length !== 4 || joining}
+              disabled={joinCode.length !== 4 || isJoining}
               style={{
                 background: "rgba(255,255,255,0.08)",
                 border: "1px solid #475569",

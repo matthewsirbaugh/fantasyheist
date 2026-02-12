@@ -5,17 +5,17 @@ export default function ShapeThumbnail({ shape, color }) {
   const offsets = BASE_SHAPES[shape];
   const maxR = Math.max(...offsets.map((o) => o.dr));
   const maxC = Math.max(...offsets.map((o) => o.dc));
-  const s = 7;
-  const g = 1;
-  const w = (maxC + 1) * (s + g);
-  const h = (maxR + 1) * (s + g);
-  const pc = PIECE_COLORS[color] || PIECE_COLORS.enemy;
-  const fill = pc.solid;
+  const cellSize = 7;
+  const cellGap = 1;
+  const thumbWidth = (maxC + 1) * (cellSize + cellGap);
+  const thumbHeight = (maxR + 1) * (cellSize + cellGap);
+  const pieceColor = PIECE_COLORS[color] || PIECE_COLORS.enemy;
+  const fill = pieceColor.solid;
 
   return (
-    <svg width={w} height={h}>
+    <svg width={thumbWidth} height={thumbHeight}>
       {offsets.map(({ dr, dc }, i) => (
-        <rect key={i} x={dc * (s + g)} y={dr * (s + g)} width={s} height={s} fill={fill} rx={1} />
+        <rect key={i} x={dc * (cellSize + cellGap)} y={dr * (cellSize + cellGap)} width={cellSize} height={cellSize} fill={fill} rx={1} />
       ))}
     </svg>
   );

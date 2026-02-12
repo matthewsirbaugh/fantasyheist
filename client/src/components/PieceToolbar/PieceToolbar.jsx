@@ -13,7 +13,7 @@ const BTN_H = 34;
 const BTN_GAP = 6;
 
 export default function PieceToolbar({ pieceColor, setPieceColor, setPlacingPiece, onDragStart }) {
-  const shapes = ["I-2", "I-3", "I-4", "L-2", "L-3", "L-4", "Z-4"];
+  const shapes = ["I-2", "I-3", "I-4", "L-3", "L-4", "Z-4"];
 
   const spawnPiece = (shape) => {
     const offsets = [...BASE_SHAPES[shape]];

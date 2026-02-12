@@ -70,7 +70,7 @@ export default function EnemyPanel({ enemyUnits, dispatch, setPlacingUnit, onDra
               });
             }}
           >
-            <span style={{ color: COLORS.redSolid, fontSize: 18 }}>☠</span>
+            <span style={{ color: COLORS.redSolid, fontSize: 28 }}>☠</span>
           </div>
           <span style={{ color: "#94a3b8", fontSize: 12, fontFamily: "monospace" }}>{unit.label}</span>
         </div>

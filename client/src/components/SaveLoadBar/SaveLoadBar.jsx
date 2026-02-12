@@ -1,3 +1,5 @@
+import { LOAD_STATE } from "../../state/actionTypes.js";
+
 export default function SaveLoadBar({ state, dispatch, onReset }) {
   const handleSave = () => {
     const data = JSON.stringify(state, null, 2);
@@ -21,7 +23,7 @@ export default function SaveLoadBar({ state, dispatch, onReset }) {
       reader.onload = (ev) => {
         try {
           const data = JSON.parse(ev.target.result);
-          dispatch({ type: "LOAD_STATE", state: data });
+          dispatch({ type: LOAD_STATE, state: data });
         } catch {
           alert("Invalid map file");
         }

@@ -1,8 +1,10 @@
-import { useState, useReducer, useEffect, useCallback, useRef } from "react";
+import { useState, useReducer, useEffect, useRef } from "react";
 import { COLORS } from "./constants/colors.js";
 import { CLASSES, MIN_ZOOM, MAX_ZOOM } from "./constants/gameConstants.js";
 import gameReducer from "./state/gameReducer.js";
-import { connectSocket, disconnectSocket, getSocket, shouldSync, shouldSnapshot } from "./socket/socketManager.js";
+import { SET_BOARD, SET_CAMERA, CLEAR_POLYS } from "./state/actionTypes.js";
+import usePanelDrag from "./hooks/usePanelDrag.js";
+import useMultiplayer from "./hooks/useMultiplayer.js";
 import BoardCanvas from "./components/BoardCanvas/BoardCanvas.jsx";
 import CharacterCard from "./components/CharacterCard/CharacterCard.jsx";
 import EnemyPanel from "./components/EnemyPanel/EnemyPanel.jsx";
@@ -25,154 +27,26 @@ export default function App() {
   const [pieceColor, setPieceColor] = useState("none");
   const [wallPaintMode, setWallPaintMode] = useState(null); // "wood", "stone", or null
   const [showHelp, setShowHelp] = useState(false);
-  const [piecePanelPos, setPiecePanelPos] = useState(() => ({
-    x: 40,
-    y: Math.round(window.innerHeight / 2 - 190),
-  }));
-  const [enemyPanelPos, setEnemyPanelPos] = useState(() => ({
-    x: window.innerWidth - 240,
-    y: Math.round(window.innerHeight / 2 - 160),
-  }));
-  const [terrainPanelPos, setTerrainPanelPos] = useState(() => ({
-    x: Math.round(window.innerWidth / 2 - 200),
-    y: 40,
-  }));
-  const [panelDrag, setPanelDrag] = useState(null);
 
   // Color cycle tracking
   const colorCycleRef = useRef(0);
 
-  // Multiplayer state
-  const [roomCode, setRoomCode] = useState(null);
-  const [peerCount, setPeerCount] = useState(0);
-  const [lobbyError, setLobbyError] = useState(null);
-  const [isInRoom, setIsInRoom] = useState(false);
-  const snapshotNeeded = useRef(false);
+  // Draggable panel positions
+  const { piecePanelPos, enemyPanelPos, terrainPanelPos, makePanelDragHandler } = usePanelDrag();
 
-  // --- Room lifecycle ---
-
-  const handleCreateRoom = useCallback(() => {
-    const socket = connectSocket();
-    socket.emit("create-room", ({ code, peerCount: pc }) => {
-      setRoomCode(code);
-      setPeerCount(pc);
-      setIsInRoom(true);
-      setShowModal(true);
-      setLobbyError(null);
-    });
-  }, []);
-
-  const handleJoinRoom = useCallback((code) => {
-    const socket = connectSocket();
-    socket.emit("join-room", code, ({ error, code: rc, peerCount: pc, state: roomState }) => {
-      if (error) {
-        setLobbyError(error);
-        return;
-      }
-      setRoomCode(rc);
-      setPeerCount(pc);
-      setIsInRoom(true);
-      setLobbyError(null);
-      if (roomState) {
-        dispatch({ type: "LOAD_STATE", state: roomState });
-        setShowModal(false);
-      } else {
-        setShowModal(true);
-      }
-    });
-  }, []);
-
-  const handleLeaveRoom = useCallback(() => {
-    disconnectSocket();
-    setRoomCode(null);
-    setPeerCount(0);
-    setIsInRoom(false);
-    setShowModal(true);
-  }, []);
+  // Multiplayer: room state, lifecycle, wrappedDispatch
+  const {
+    roomCode, peerCount, lobbyError, isInRoom,
+    handleCreateRoom, handleJoinRoom, handleLeaveRoom,
+    wrappedDispatch,
+  } = useMultiplayer({ dispatch, state, placingPiece, setShowModal });
 
   // --- Board selection (host) ---
 
   const handleSelectBoard = (cols, rows) => {
-    wrappedDispatch({ type: "SET_BOARD", cols, rows });
+    wrappedDispatch({ type: SET_BOARD, cols, rows });
     setShowModal(false);
   };
-
-  // --- Dispatch wrapper: local + socket broadcast ---
-
-  const wrappedDispatch = useCallback(
-    (action) => {
-      let finalAction = action;
-
-      // Intercept item placement (diamond)
-      if (action.type === "ADD_POLY" && placingPiece?.shape === "item") {
-        finalAction = { type: "ADD_ITEM", pos: action.piece.anchor, itemType: "diamond" };
-      }
-
-      // Intercept key placement
-      if (action.type === "ADD_POLY" && placingPiece?.shape === "key") {
-        finalAction = { type: "ADD_ITEM", pos: action.piece.anchor, itemType: "key" };
-      }
-
-      // Intercept door placement
-      if (action.type === "ADD_POLY" && (placingPiece?.shape === "door-closed" || placingPiece?.shape === "door-open")) {
-        const doorType = placingPiece.shape === "door-open" ? "open" : "closed";
-        finalAction = {
-          type: "ADD_DOOR",
-          pos: action.piece.anchor,
-          orientation: action.piece.cells.some((c) => c.r !== action.piece.cells[0].r) ? "vertical" : "horizontal",
-          doorType,
-        };
-      }
-
-      dispatch(finalAction);
-
-      if (isInRoom && shouldSync(finalAction)) {
-        const socket = getSocket();
-        socket.emit("game-action", finalAction);
-
-        if (shouldSnapshot(finalAction)) {
-          snapshotNeeded.current = true;
-        }
-      }
-    },
-    [placingPiece, isInRoom]
-  );
-
-  // --- Socket event listeners ---
-
-  useEffect(() => {
-    if (!isInRoom) return;
-    const socket = getSocket();
-
-    const handleRemoteAction = (action) => {
-      dispatch(action);
-      if (action.type === "SET_BOARD" || action.type === "LOAD_STATE") {
-        setShowModal(false);
-      }
-    };
-
-    const handlePeerJoined = ({ peerCount: pc }) => setPeerCount(pc);
-    const handlePeerLeft = ({ peerCount: pc }) => setPeerCount(pc);
-
-    socket.on("game-action", handleRemoteAction);
-    socket.on("peer-joined", handlePeerJoined);
-    socket.on("peer-left", handlePeerLeft);
-
-    return () => {
-      socket.off("game-action", handleRemoteAction);
-      socket.off("peer-joined", handlePeerJoined);
-      socket.off("peer-left", handlePeerLeft);
-    };
-  }, [isInRoom]);
-
-  // --- State snapshot for late joiners ---
-
-  useEffect(() => {
-    if (!isInRoom || !state || !snapshotNeeded.current) return;
-    const socket = getSocket();
-    socket.emit("state-snapshot", state);
-    snapshotNeeded.current = false;
-  }, [state, isInRoom]);
 
   // --- Keyboard shortcuts (?, L, P) ---
 
@@ -187,7 +61,6 @@ export default function App() {
         colorCycleRef.current = nextIndex;
         const nextColor = COLOR_CYCLE[nextIndex];
         setPieceColor(nextColor);
-        // Also update held piece color
         setPlacingPiece((prev) => prev ? { ...prev, color: nextColor } : prev);
         return;
       }
@@ -200,39 +73,6 @@ export default function App() {
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
   }, []);
-
-  // --- Global mouse up ---
-
-  useEffect(() => {
-    const handleGlobalUp = () => {
-      setPanelDrag(null);
-    };
-    window.addEventListener("mouseup", handleGlobalUp);
-    return () => window.removeEventListener("mouseup", handleGlobalUp);
-  }, []);
-
-  // --- Panel drag ---
-
-  useEffect(() => {
-    if (!panelDrag) return;
-    document.body.style.cursor = "grabbing";
-    const handleMove = (e) => {
-      const dx = e.clientX - panelDrag.startX;
-      const dy = e.clientY - panelDrag.startY;
-      if (panelDrag.panel === "piece") {
-        setPiecePanelPos({ x: panelDrag.startLeft + dx, y: panelDrag.startTop + dy });
-      } else if (panelDrag.panel === "terrain") {
-        setTerrainPanelPos({ x: panelDrag.startLeft + dx, y: panelDrag.startTop + dy });
-      } else {
-        setEnemyPanelPos({ x: panelDrag.startLeft + dx, y: panelDrag.startTop + dy });
-      }
-    };
-    window.addEventListener("mousemove", handleMove);
-    return () => {
-      window.removeEventListener("mousemove", handleMove);
-      document.body.style.cursor = "";
-    };
-  }, [panelDrag]);
 
   // --- Render: Lobby ---
 
@@ -278,16 +118,7 @@ export default function App() {
           pieceColor={pieceColor}
           setPieceColor={setPieceColor}
           setPlacingPiece={setPlacingPiece}
-          onDragStart={(e) => {
-            e.preventDefault();
-            setPanelDrag({
-              panel: "piece",
-              startX: e.clientX,
-              startY: e.clientY,
-              startLeft: piecePanelPos.x,
-              startTop: piecePanelPos.y,
-            });
-          }}
+          onDragStart={makePanelDragHandler("piece", piecePanelPos)}
         />
       </div>
 
@@ -306,16 +137,7 @@ export default function App() {
           wallPaintMode={wallPaintMode}
           setWallPaintMode={setWallPaintMode}
           setPlacingPiece={setPlacingPiece}
-          onDragStart={(e) => {
-            e.preventDefault();
-            setPanelDrag({
-              panel: "terrain",
-              startX: e.clientX,
-              startY: e.clientY,
-              startLeft: terrainPanelPos.x,
-              startTop: terrainPanelPos.y,
-            });
-          }}
+          onDragStart={makePanelDragHandler("terrain", terrainPanelPos)}
         />
       </div>
 
@@ -334,16 +156,7 @@ export default function App() {
           enemyUnits={state.enemyUnits}
           dispatch={wrappedDispatch}
           setPlacingUnit={setPlacingUnit}
-          onDragStart={(e) => {
-            e.preventDefault();
-            setPanelDrag({
-              panel: "enemy",
-              startX: e.clientX,
-              startY: e.clientY,
-              startLeft: enemyPanelPos.x,
-              startTop: enemyPanelPos.y,
-            });
-          }}
+          onDragStart={makePanelDragHandler("enemy", enemyPanelPos)}
         />
       </div>
 
@@ -373,7 +186,7 @@ export default function App() {
 
       <div style={{ position: "fixed", top: 8, right: 12, display: "flex", gap: 4, zIndex: 40, alignItems: "center" }}>
         <button
-          onClick={() => dispatch({ type: "SET_CAMERA", payload: { zoom: Math.max(MIN_ZOOM, state.camera.zoom / 1.2) } })}
+          onClick={() => dispatch({ type: SET_CAMERA, payload: { zoom: Math.max(MIN_ZOOM, state.camera.zoom / 1.2) } })}
           style={{
             width: 30, height: 30, borderRadius: 6,
             background: "rgba(255,255,255,0.06)", border: "1px solid #ffffff15",
@@ -385,7 +198,7 @@ export default function App() {
           {(state.camera.zoom * 100).toFixed(0)}%
         </span>
         <button
-          onClick={() => dispatch({ type: "SET_CAMERA", payload: { zoom: Math.min(MAX_ZOOM, state.camera.zoom * 1.2) } })}
+          onClick={() => dispatch({ type: SET_CAMERA, payload: { zoom: Math.min(MAX_ZOOM, state.camera.zoom * 1.2) } })}
           style={{
             width: 30, height: 30, borderRadius: 6,
             background: "rgba(255,255,255,0.06)", border: "1px solid #ffffff15",
@@ -439,7 +252,7 @@ export default function App() {
         <button
           onClick={() => {
             if (state.polyPieces.length === 0) return;
-            wrappedDispatch({ type: "CLEAR_POLYS" });
+            wrappedDispatch({ type: CLEAR_POLYS });
           }}
           style={{
             height: 28,
