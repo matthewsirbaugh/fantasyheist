@@ -10,13 +10,13 @@ export default function gameReducer(state, action) {
       const key = `${action.r},${action.c}`;
       const walls = { ...state.walls };
       if (walls[key]) delete walls[key];
-      else walls[key] = true;
+      else walls[key] = action.texture || "wood";
       return { ...state, walls };
     }
     case "SET_WALL": {
       const key = `${action.r},${action.c}`;
       const walls = { ...state.walls };
-      if (action.value) walls[key] = true;
+      if (action.value) walls[key] = typeof action.value === "string" ? action.value : "wood";
       else delete walls[key];
       return { ...state, walls };
     }
@@ -68,7 +68,7 @@ export default function gameReducer(state, action) {
     case "ADD_ITEM": {
       return {
         ...state,
-        items: [...state.items, { id: state.nextId, gridPos: action.pos }],
+        items: [...state.items, { id: state.nextId, gridPos: action.pos, itemType: action.itemType || "diamond" }],
         nextId: state.nextId + 1,
       };
     }
@@ -79,6 +79,37 @@ export default function gameReducer(state, action) {
       return {
         ...state,
         items: state.items.map((i) => (i.id === action.id ? { ...i, gridPos: action.pos } : i)),
+      };
+    }
+    case "ADD_DOOR": {
+      return {
+        ...state,
+        doors: [...(state.doors || []), {
+          id: state.nextId,
+          gridPos: action.pos,
+          orientation: action.orientation || "horizontal",
+          doorType: action.doorType || "closed",
+        }],
+        nextId: state.nextId + 1,
+      };
+    }
+    case "REMOVE_DOOR": {
+      return { ...state, doors: (state.doors || []).filter((d) => d.id !== action.id) };
+    }
+    case "TOGGLE_DOOR": {
+      return {
+        ...state,
+        doors: (state.doors || []).map((d) =>
+          d.id === action.id ? { ...d, doorType: d.doorType === "closed" ? "open" : "closed" } : d
+        ),
+      };
+    }
+    case "MOVE_DOOR": {
+      return {
+        ...state,
+        doors: (state.doors || []).map((d) =>
+          d.id === action.id ? { ...d, gridPos: action.pos } : d
+        ),
       };
     }
     case "SET_ABILITY_SLOT": {
@@ -98,7 +129,19 @@ export default function gameReducer(state, action) {
           abilityCharges[cls] = v >= 2 ? [true, true] : v >= 1 ? [true, false] : [false, false];
         }
       }
-      return { ...loaded, nextId: loaded.nextId || 1, abilityCharges };
+      // Backward compat: walls that are `true` become "wood"
+      const walls = { ...loaded.walls };
+      for (const key of Object.keys(walls)) {
+        if (walls[key] === true) walls[key] = "wood";
+      }
+      // Backward compat: doors with `open` boolean → doorType
+      const doors = (loaded.doors || []).map((d) => {
+        if (d.doorType) return d;
+        return { ...d, doorType: d.open ? "open" : "closed" };
+      });
+      // Backward compat: items without itemType default to "diamond"
+      const items = (loaded.items || []).map((i) => i.itemType ? i : { ...i, itemType: "diamond" });
+      return { ...loaded, nextId: loaded.nextId || 1, abilityCharges, walls, doors, items };
     }
     default:
       return state;

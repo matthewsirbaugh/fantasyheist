@@ -1,14 +1,12 @@
-import { useState } from "react";
 import { COLORS, PIECE_COLORS } from "../../constants/colors.js";
 import { BASE_SHAPES } from "../../constants/gameConstants.js";
 import ShapeThumbnail from "./ShapeThumbnail.jsx";
 
-const DEFAULT_COLOR_BUTTONS = [
-  { key: "fighter", label: "Fighter", icon: "🛡", color: COLORS.fighter },
-  { key: "mage",    label: "Mage",    icon: "🌀", color: COLORS.mage },
+const CLASS_BUTTONS = [
   { key: "rogue",   label: "Rogue",   icon: "🗡", color: COLORS.rogue },
   { key: "ranger",  label: "Ranger",  icon: "🏹", color: COLORS.ranger },
-  { key: "enemy",   label: "Enemy",   icon: "☠",  color: COLORS.redSolid },
+  { key: "mage",    label: "Mage",    icon: "🌀", color: COLORS.mage },
+  { key: "fighter", label: "Fighter", icon: "🛡", color: COLORS.fighter },
 ];
 
 const BTN_H = 34;
@@ -17,17 +15,9 @@ const BTN_GAP = 6;
 export default function PieceToolbar({ pieceColor, setPieceColor, setPlacingPiece, onDragStart }) {
   const shapes = ["I-2", "I-3", "I-4", "L-2", "L-3", "L-4", "Z-4"];
 
-  const [btnOrder, setBtnOrder] = useState(DEFAULT_COLOR_BUTTONS);
-  const [reordering, setReordering] = useState(false);
-  const [newOrder, setNewOrder] = useState([]); // keys placed so far during reorder
-
   const spawnPiece = (shape) => {
     const offsets = [...BASE_SHAPES[shape]];
     setPlacingPiece({ shape, color: pieceColor, offsets, snapCells: null, snapAnchor: null });
-  };
-
-  const spawnItem = () => {
-    setPlacingPiece({ shape: "item", color: "gray", offsets: [{ dr: 0, dc: 0 }], snapCells: null, snapAnchor: null });
   };
 
   const buttonBase = {
@@ -42,44 +32,6 @@ export default function PieceToolbar({ pieceColor, setPieceColor, setPlacingPiec
     transition: "all 0.15s",
     width: "100%",
   };
-
-  // --- Normal mode: select color ---
-  const handleColorClick = (btn) => {
-    if (reordering) {
-      // Add to new order if not already placed
-      if (newOrder.includes(btn.key)) return;
-      const updated = [...newOrder, btn.key];
-      setNewOrder(updated);
-      // If all buttons placed, finalize
-      if (updated.length === btnOrder.length) {
-        const mapped = updated.map((k) => btnOrder.find((b) => b.key === k));
-        setBtnOrder(mapped);
-        setReordering(false);
-        setNewOrder([]);
-      }
-      return;
-    }
-    setPieceColor(btn.key);
-  };
-
-  const handleFinishReorder = () => {
-    if (newOrder.length > 0) {
-      // Place remaining buttons in their current relative order
-      const remaining = btnOrder.filter((b) => !newOrder.includes(b.key));
-      const placed = newOrder.map((k) => btnOrder.find((b) => b.key === k));
-      setBtnOrder([...placed, ...remaining]);
-    }
-    setReordering(false);
-    setNewOrder([]);
-  };
-
-  // Build the display list during reorder mode
-  const displayButtons = (() => {
-    if (!reordering) return btnOrder.map((b) => ({ ...b, placed: false }));
-    const placed = newOrder.map((k) => ({ ...btnOrder.find((b) => b.key === k), placed: true }));
-    const remaining = btnOrder.filter((b) => !newOrder.includes(b.key)).map((b) => ({ ...b, placed: false }));
-    return [...placed, ...remaining];
-  })();
 
   return (
     <div
@@ -115,65 +67,51 @@ export default function PieceToolbar({ pieceColor, setPieceColor, setPlacingPiec
       >
         Pieces
       </div>
+
+      {/* === Shape buttons === */}
       {shapes.map((shape) => (
         <button
           key={shape}
-          onClick={() => { if (!reordering) spawnPiece(shape); }}
+          onClick={() => spawnPiece(shape)}
           title={shape}
-          style={{ ...buttonBase, opacity: reordering ? 0.4 : 1, cursor: reordering ? "default" : "pointer" }}
-          onMouseOver={(e) => { if (!reordering) e.currentTarget.style.background = "rgba(255,255,255,0.12)"; }}
-          onMouseOut={(e) => { if (!reordering) e.currentTarget.style.background = "rgba(255,255,255,0.05)"; }}
+          style={buttonBase}
+          onMouseOver={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.12)"; }}
+          onMouseOut={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.05)"; }}
         >
           <ShapeThumbnail shape={shape} color={pieceColor} />
           <span style={{ fontSize: 10, color: "#94a3b8", fontFamily: "monospace" }}>{shape}</span>
         </button>
       ))}
-      <div style={{ height: 1, background: "#ffffff15", margin: "2px 0" }} />
-      <button
-        onClick={() => { if (!reordering) spawnItem(); }}
-        style={{ ...buttonBase, opacity: reordering ? 0.4 : 1, cursor: reordering ? "default" : "pointer" }}
-        onMouseOver={(e) => { if (!reordering) e.currentTarget.style.background = "rgba(255,255,255,0.12)"; }}
-        onMouseOut={(e) => { if (!reordering) e.currentTarget.style.background = "rgba(255,255,255,0.05)"; }}
-      >
-        <span style={{ color: COLORS.item, fontSize: 16 }}>◆</span>
-        <span style={{ fontSize: 10, color: "#94a3b8", fontFamily: "monospace" }}>Item</span>
-      </button>
+
       <div style={{ height: 1, background: "#ffffff15", margin: "2px 0" }} />
 
-      {/* === Color buttons === */}
+      {/* === Class color buttons (static order: Rogue, Ranger, Mage, Fighter) === */}
       <div style={{ display: "flex", flexDirection: "column", gap: BTN_GAP }}>
-        {displayButtons.map((btn) => {
-          const isSelected = !reordering && pieceColor === btn.key;
-          const isPlaced = reordering && btn.placed;
-          const isUnplaced = reordering && !btn.placed;
-
+        {CLASS_BUTTONS.map((btn) => {
+          const isSelected = pieceColor === btn.key;
           return (
             <button
               key={btn.key}
-              onClick={() => handleColorClick(btn)}
+              onClick={() => setPieceColor(btn.key)}
               style={{
                 ...buttonBase,
                 height: BTN_H,
                 padding: "0 10px",
-                background: isSelected ? `${btn.color}25` : isPlaced ? `${btn.color}15` : "rgba(255,255,255,0.05)",
-                border: isSelected ? `1px solid ${btn.color}b0` : isPlaced ? `1px solid ${btn.color}60` : "1px solid #ffffff15",
-                opacity: isUnplaced ? 0.45 : 1,
-                transition: "all 0.2s",
+                background: isSelected ? `${btn.color}25` : "rgba(255,255,255,0.05)",
+                border: isSelected ? `1px solid ${btn.color}b0` : "1px solid #ffffff15",
               }}
               onMouseOver={(e) => {
-                if (!isSelected && !reordering) e.currentTarget.style.background = `${btn.color}15`;
-                if (isUnplaced) e.currentTarget.style.opacity = "0.7";
+                if (!isSelected) e.currentTarget.style.background = `${btn.color}15`;
               }}
               onMouseOut={(e) => {
-                if (!isSelected && !reordering) e.currentTarget.style.background = "rgba(255,255,255,0.05)";
-                if (isUnplaced) e.currentTarget.style.opacity = "0.45";
+                if (!isSelected) e.currentTarget.style.background = "rgba(255,255,255,0.05)";
               }}
             >
-              <span style={{ fontSize: 18, lineHeight: 1, color: btn.key === "enemy" ? COLORS.redSolid : undefined }}>{btn.icon}</span>
+              <span style={{ fontSize: 18, lineHeight: 1 }}>{btn.icon}</span>
               <span style={{
                 fontSize: 12,
                 fontWeight: 700,
-                color: isSelected || isPlaced ? btn.color : COLORS.text,
+                color: isSelected ? btn.color : COLORS.text,
                 fontFamily: "monospace",
                 textTransform: "uppercase",
               }}>
@@ -184,28 +122,33 @@ export default function PieceToolbar({ pieceColor, setPieceColor, setPlacingPiec
         })}
       </div>
 
-      {/* Reorder / Done button */}
+      {/* === Enemy button (standalone section) === */}
+      <div style={{ height: 1, background: `${COLORS.redSolid}30`, margin: "2px 0" }} />
       <button
-        onClick={() => {
-          if (reordering) {
-            handleFinishReorder();
-          } else {
-            setReordering(true);
-            setNewOrder([]);
-          }
-        }}
+        onClick={() => setPieceColor("enemy")}
         style={{
           ...buttonBase,
-          justifyContent: "center",
-          padding: "4px 10px",
-          background: reordering ? "rgba(255,255,255,0.1)" : "rgba(255,255,255,0.03)",
-          border: reordering ? "1px solid rgba(255,255,255,0.2)" : "1px solid #ffffff10",
+          height: BTN_H,
+          padding: "0 10px",
+          background: pieceColor === "enemy" ? "rgba(255, 68, 68, 0.25)" : "rgba(255,255,255,0.05)",
+          border: pieceColor === "enemy" ? `1px solid ${COLORS.redSolid}b0` : "1px solid #ffffff15",
         }}
-        onMouseOver={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.12)")}
-        onMouseOut={(e) => (e.currentTarget.style.background = reordering ? "rgba(255,255,255,0.1)" : "rgba(255,255,255,0.03)")}
+        onMouseOver={(e) => {
+          if (pieceColor !== "enemy") e.currentTarget.style.background = "rgba(255, 68, 68, 0.15)";
+        }}
+        onMouseOut={(e) => {
+          if (pieceColor !== "enemy") e.currentTarget.style.background = "rgba(255,255,255,0.05)";
+        }}
       >
-        <span style={{ fontSize: 10, color: reordering ? "#e2e8f0" : "#64748b", fontFamily: "monospace" }}>
-          {reordering ? "✓ Done" : "↕ Reorder"}
+        <span style={{ fontSize: 18, lineHeight: 1, color: COLORS.redSolid }}>☠</span>
+        <span style={{
+          fontSize: 12,
+          fontWeight: 700,
+          color: pieceColor === "enemy" ? COLORS.redSolid : COLORS.text,
+          fontFamily: "monospace",
+          textTransform: "uppercase",
+        }}>
+          Enemy
         </span>
       </button>
     </div>

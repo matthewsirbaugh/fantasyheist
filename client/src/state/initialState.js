@@ -22,6 +22,7 @@ export default function createInitialState(cols = 24, rows = 24) {
     abilityCharges: { Fighter: [true, true], Mage: [true, true], Rogue: [true, true], Ranger: [true, true] },
     polyPieces: [],
     items: [],
+    doors: [],
     nextId: 1,
   };
 }

@@ -17,6 +17,7 @@ export const BASE_SHAPES = {
 export const CLASS_DATA = {
   Fighter: {
     color: COLORS.fighter,
+    darkerColor: COLORS.fighterDark,
     icon: "🛡",
     tokenIcon: "🛡",
     movement: "I-2, L-3",
@@ -29,6 +30,7 @@ export const CLASS_DATA = {
   },
   Mage: {
     color: COLORS.mage,
+    darkerColor: COLORS.mageDark,
     icon: "🌀",
     tokenIcon: "🌀",
     movement: "I-2, L-3",
@@ -41,6 +43,7 @@ export const CLASS_DATA = {
   },
   Rogue: {
     color: COLORS.rogue,
+    darkerColor: COLORS.rogueDark,
     icon: "🗡",
     tokenIcon: "🗡",
     iconOffset: -2,
@@ -54,6 +57,7 @@ export const CLASS_DATA = {
   },
   Ranger: {
     color: COLORS.ranger,
+    darkerColor: COLORS.rangerDark,
     icon: "🏹",
     tokenIcon: "🏹",
     movement: "I-4, L-4",

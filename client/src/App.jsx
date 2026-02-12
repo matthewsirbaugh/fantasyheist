@@ -7,11 +7,14 @@ import BoardCanvas from "./components/BoardCanvas/BoardCanvas.jsx";
 import CharacterCard from "./components/CharacterCard/CharacterCard.jsx";
 import EnemyPanel from "./components/EnemyPanel/EnemyPanel.jsx";
 import PieceToolbar from "./components/PieceToolbar/PieceToolbar.jsx";
+import TerrainPanel from "./components/TerrainPanel/TerrainPanel.jsx";
 import BoardSizeModal from "./components/BoardSizeModal/BoardSizeModal.jsx";
 import SaveLoadBar from "./components/SaveLoadBar/SaveLoadBar.jsx";
 import HelpOverlay from "./components/HelpOverlay/HelpOverlay.jsx";
 import Lobby from "./components/Lobby/Lobby.jsx";
 import RoomBanner from "./components/RoomBanner/RoomBanner.jsx";
+
+const COLOR_CYCLE = ["rogue", "ranger", "mage", "fighter"];
 
 export default function App() {
   const [state, dispatch] = useReducer(gameReducer, null);
@@ -19,8 +22,8 @@ export default function App() {
   const [drag, setDrag] = useState(null);
   const [placingPiece, setPlacingPiece] = useState(null);
   const [placingUnit, setPlacingUnit] = useState(null);
-  const [pieceColor, setPieceColor] = useState("fighter");
-  const [wallPaintMode, setWallPaintMode] = useState(null);
+  const [pieceColor, setPieceColor] = useState("none");
+  const [wallPaintMode, setWallPaintMode] = useState(null); // "wood", "stone", or null
   const [showHelp, setShowHelp] = useState(false);
   const [piecePanelPos, setPiecePanelPos] = useState(() => ({
     x: 40,
@@ -30,7 +33,14 @@ export default function App() {
     x: window.innerWidth - 240,
     y: Math.round(window.innerHeight / 2 - 160),
   }));
+  const [terrainPanelPos, setTerrainPanelPos] = useState(() => ({
+    x: Math.round(window.innerWidth / 2 - 200),
+    y: 40,
+  }));
   const [panelDrag, setPanelDrag] = useState(null);
+
+  // Color cycle tracking
+  const colorCycleRef = useRef(0);
 
   // Multiplayer state
   const [roomCode, setRoomCode] = useState(null);
@@ -93,8 +103,25 @@ export default function App() {
     (action) => {
       let finalAction = action;
 
+      // Intercept item placement (diamond)
       if (action.type === "ADD_POLY" && placingPiece?.shape === "item") {
-        finalAction = { type: "ADD_ITEM", pos: action.piece.anchor };
+        finalAction = { type: "ADD_ITEM", pos: action.piece.anchor, itemType: "diamond" };
+      }
+
+      // Intercept key placement
+      if (action.type === "ADD_POLY" && placingPiece?.shape === "key") {
+        finalAction = { type: "ADD_ITEM", pos: action.piece.anchor, itemType: "key" };
+      }
+
+      // Intercept door placement
+      if (action.type === "ADD_POLY" && (placingPiece?.shape === "door-closed" || placingPiece?.shape === "door-open")) {
+        const doorType = placingPiece.shape === "door-open" ? "open" : "closed";
+        finalAction = {
+          type: "ADD_DOOR",
+          pos: action.piece.anchor,
+          orientation: action.piece.cells.some((c) => c.r !== action.piece.cells[0].r) ? "vertical" : "horizontal",
+          doorType,
+        };
       }
 
       dispatch(finalAction);
@@ -147,11 +174,28 @@ export default function App() {
     snapshotNeeded.current = false;
   }, [state, isInRoom]);
 
-  // --- Keyboard shortcuts ---
+  // --- Keyboard shortcuts (?, L, P) ---
 
   useEffect(() => {
     const handleKey = (e) => {
-      if (e.key === "?") setShowHelp((s) => !s);
+      if (e.key === "?") {
+        setShowHelp((s) => !s);
+        return;
+      }
+      if (e.key === "l" || e.key === "L") {
+        const nextIndex = (colorCycleRef.current + 1) % COLOR_CYCLE.length;
+        colorCycleRef.current = nextIndex;
+        const nextColor = COLOR_CYCLE[nextIndex];
+        setPieceColor(nextColor);
+        // Also update held piece color
+        setPlacingPiece((prev) => prev ? { ...prev, color: nextColor } : prev);
+        return;
+      }
+      if (e.key === "p" || e.key === "P") {
+        setPieceColor("enemy");
+        setPlacingPiece((prev) => prev ? { ...prev, color: "enemy" } : prev);
+        return;
+      }
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
@@ -161,7 +205,6 @@ export default function App() {
 
   useEffect(() => {
     const handleGlobalUp = () => {
-      setWallPaintMode(null);
       setPanelDrag(null);
     };
     window.addEventListener("mouseup", handleGlobalUp);
@@ -178,6 +221,8 @@ export default function App() {
       const dy = e.clientY - panelDrag.startY;
       if (panelDrag.panel === "piece") {
         setPiecePanelPos({ x: panelDrag.startLeft + dx, y: panelDrag.startTop + dy });
+      } else if (panelDrag.panel === "terrain") {
+        setTerrainPanelPos({ x: panelDrag.startLeft + dx, y: panelDrag.startTop + dy });
       } else {
         setEnemyPanelPos({ x: panelDrag.startLeft + dx, y: panelDrag.startTop + dy });
       }
@@ -218,6 +263,7 @@ export default function App() {
         setWallPaintMode={setWallPaintMode}
       />
 
+      {/* Piece Toolbar */}
       <div
         style={{
           position: "fixed",
@@ -245,6 +291,35 @@ export default function App() {
         />
       </div>
 
+      {/* Terrain Panel */}
+      <div
+        style={{
+          position: "fixed",
+          left: terrainPanelPos.x,
+          top: terrainPanelPos.y,
+          zIndex: 30,
+          boxShadow: "0 0 12px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.08)",
+          borderRadius: "10px",
+        }}
+      >
+        <TerrainPanel
+          wallPaintMode={wallPaintMode}
+          setWallPaintMode={setWallPaintMode}
+          setPlacingPiece={setPlacingPiece}
+          onDragStart={(e) => {
+            e.preventDefault();
+            setPanelDrag({
+              panel: "terrain",
+              startX: e.clientX,
+              startY: e.clientY,
+              startLeft: terrainPanelPos.x,
+              startTop: terrainPanelPos.y,
+            });
+          }}
+        />
+      </div>
+
+      {/* Enemy Panel */}
       <div
         style={{
           position: "fixed",
@@ -331,7 +406,7 @@ export default function App() {
           zIndex: 20,
         }}
       >
-        {state.board.cols}×{state.board.rows} · Arrows=pan · +/−=zoom · [=rotate · ]=flip · ? for help
+        {state.board.cols}×{state.board.rows} · L=cycle color · P=enemy · [=rotate · ]=flip · ? for help
       </div>
 
       <SaveLoadBar state={state} dispatch={wrappedDispatch} onReset={() => setShowModal(true)} />

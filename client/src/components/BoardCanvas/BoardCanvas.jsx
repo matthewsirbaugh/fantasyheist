@@ -4,6 +4,12 @@ import { CELL_SIZE, MIN_ZOOM, MAX_ZOOM, CLASS_DATA } from "../../constants/gameC
 import { screenToWorld, worldToGrid } from "../../utils/coords.js";
 import { rotateOffsets, flipOffsets, getCells } from "../../utils/shapes.js";
 
+function getDoorCells(door) {
+  const { r, c } = door.gridPos;
+  if (door.orientation === "horizontal") return [{ r, c }, { r, c: c + 1 }];
+  return [{ r, c }, { r: r + 1, c }];
+}
+
 export default function BoardCanvas({
   state,
   dispatch,
@@ -19,15 +25,17 @@ export default function BoardCanvas({
   const canvasRef = useRef(null);
   const animFrameRef = useRef(null);
   const midDragRef = useRef(null);
+  const isPaintingRef = useRef(false);
 
   const { board, walls, camera, playerUnits, enemyUnits, polyPieces, items } = state;
+  const doors = state.doors || [];
 
   const drawFacingArrow = (ctx, cx, cy, radius, angle, color) => {
-    const tipDist = radius + 5;
+    const tipDist = radius + 8;
     const tipX = cx + Math.cos(angle) * tipDist;
     const tipY = cy + Math.sin(angle) * tipDist;
-    const baseAngle = 0.5;
-    const baseDist = radius * 0.55;
+    const baseAngle = 0.55;
+    const baseDist = radius * 0.7;
     const lx = cx + Math.cos(angle - baseAngle) * baseDist;
     const ly = cy + Math.sin(angle - baseAngle) * baseDist;
     const rx = cx + Math.cos(angle + baseAngle) * baseDist;
@@ -37,8 +45,288 @@ export default function BoardCanvas({
     ctx.lineTo(lx, ly);
     ctx.lineTo(rx, ry);
     ctx.closePath();
+    // Dark outline
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.7)";
+    ctx.lineWidth = 3;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    // Fill
     ctx.fillStyle = color;
     ctx.fill();
+  };
+
+  const drawWoodWall = (ctx, sx, sy, cellScreen) => {
+    ctx.fillStyle = COLORS.wall;
+    ctx.fillRect(sx, sy, cellScreen, cellScreen);
+    ctx.strokeStyle = COLORS.wallGrain;
+    ctx.lineWidth = Math.max(0.5, cellScreen * 0.015);
+    const grainSpacing = cellScreen / 5;
+    for (let i = 1; i < 5; i++) {
+      const gy = sy + grainSpacing * i;
+      ctx.beginPath();
+      ctx.moveTo(sx + 2, gy);
+      ctx.bezierCurveTo(sx + cellScreen * 0.3, gy - cellScreen * 0.02, sx + cellScreen * 0.7, gy + cellScreen * 0.02, sx + cellScreen - 2, gy);
+      ctx.stroke();
+    }
+    ctx.fillStyle = COLORS.wallHighlight;
+    ctx.fillRect(sx, sy, cellScreen, Math.max(1, cellScreen * 0.07));
+    ctx.fillRect(sx, sy, Math.max(1, cellScreen * 0.07), cellScreen);
+    ctx.fillStyle = "rgba(30, 20, 10, 0.25)";
+    ctx.fillRect(sx, sy + cellScreen - Math.max(1, cellScreen * 0.07), cellScreen, Math.max(1, cellScreen * 0.07));
+    ctx.fillRect(sx + cellScreen - Math.max(1, cellScreen * 0.07), sy, Math.max(1, cellScreen * 0.07), cellScreen);
+    ctx.strokeStyle = COLORS.wallStroke;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(sx + 0.5, sy + 0.5, cellScreen - 1, cellScreen - 1);
+  };
+
+  const drawStoneWall = (ctx, sx, sy, cellScreen) => {
+    ctx.fillStyle = COLORS.stone;
+    ctx.fillRect(sx, sy, cellScreen, cellScreen);
+    // Mortar lines (brick pattern)
+    ctx.strokeStyle = COLORS.stoneMortar;
+    ctx.lineWidth = Math.max(1, cellScreen * 0.025);
+    const rowH = cellScreen / 3;
+    // Horizontal mortar
+    for (let i = 1; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(sx, sy + rowH * i);
+      ctx.lineTo(sx + cellScreen, sy + rowH * i);
+      ctx.stroke();
+    }
+    // Vertical mortar (staggered)
+    const offsets = [0.5, 0.33, 0.66];
+    for (let i = 0; i < 3; i++) {
+      const vx = sx + cellScreen * offsets[i];
+      ctx.beginPath();
+      ctx.moveTo(vx, sy + rowH * i);
+      ctx.lineTo(vx, sy + rowH * (i + 1));
+      ctx.stroke();
+    }
+    // Highlight
+    ctx.fillStyle = COLORS.stoneHighlight;
+    ctx.fillRect(sx, sy, cellScreen, Math.max(1, cellScreen * 0.05));
+    ctx.fillRect(sx, sy, Math.max(1, cellScreen * 0.05), cellScreen);
+    // Shadow
+    ctx.fillStyle = "rgba(20, 20, 30, 0.2)";
+    ctx.fillRect(sx, sy + cellScreen - Math.max(1, cellScreen * 0.05), cellScreen, Math.max(1, cellScreen * 0.05));
+    ctx.fillRect(sx + cellScreen - Math.max(1, cellScreen * 0.05), sy, Math.max(1, cellScreen * 0.05), cellScreen);
+    // Border
+    ctx.strokeStyle = COLORS.stoneStroke;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(sx + 0.5, sy + 0.5, cellScreen - 1, cellScreen - 1);
+  };
+
+  const drawDoor = (ctx, door, sx, sy, cellScreen) => {
+    const isH = door.orientation === "horizontal";
+    const totalW = isH ? 2 * cellScreen : cellScreen;
+    const totalH = isH ? cellScreen : 2 * cellScreen;
+    const isClosed = (door.doorType || "closed") === "closed";
+    const panelFrac = 0.4; // fraction of one cell for end panels
+
+    if (isH) {
+      const panelW = cellScreen * panelFrac;
+      const panelH = cellScreen * 0.7;
+      const panelY = sy + (cellScreen - panelH) / 2;
+      // Left end panel
+      ctx.fillStyle = COLORS.doorBrown;
+      ctx.fillRect(sx + 1, panelY, panelW, panelH);
+      ctx.strokeStyle = COLORS.doorOutline;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(sx + 1, panelY, panelW, panelH);
+      // Right end panel
+      ctx.fillStyle = COLORS.doorBrown;
+      ctx.fillRect(sx + totalW - panelW - 1, panelY, panelW, panelH);
+      ctx.strokeStyle = COLORS.doorOutline;
+      ctx.strokeRect(sx + totalW - panelW - 1, panelY, panelW, panelH);
+      // Gold bar (closed only)
+      if (isClosed) {
+        const barH = cellScreen * 0.35;
+        const barY = sy + (cellScreen - barH) / 2;
+        ctx.fillStyle = COLORS.doorGold;
+        ctx.fillRect(sx + panelW, barY, totalW - 2 * panelW, barH);
+        ctx.strokeStyle = COLORS.doorBrownDark;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sx + panelW, barY, totalW - 2 * panelW, barH);
+      }
+    } else {
+      const panelH = cellScreen * panelFrac;
+      const panelW = cellScreen * 0.7;
+      const panelX = sx + (cellScreen - panelW) / 2;
+      // Top end panel
+      ctx.fillStyle = COLORS.doorBrown;
+      ctx.fillRect(panelX, sy + 1, panelW, panelH);
+      ctx.strokeStyle = COLORS.doorOutline;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(panelX, sy + 1, panelW, panelH);
+      // Bottom end panel
+      ctx.fillStyle = COLORS.doorBrown;
+      ctx.fillRect(panelX, sy + totalH - panelH - 1, panelW, panelH);
+      ctx.strokeStyle = COLORS.doorOutline;
+      ctx.strokeRect(panelX, sy + totalH - panelH - 1, panelW, panelH);
+      // Gold bar (closed only)
+      if (isClosed) {
+        const barW = cellScreen * 0.35;
+        const barX = sx + (cellScreen - barW) / 2;
+        ctx.fillStyle = COLORS.doorGold;
+        ctx.fillRect(barX, sy + panelH, barW, totalH - 2 * panelH);
+        ctx.strokeStyle = COLORS.doorBrownDark;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(barX, sy + panelH, barW, totalH - 2 * panelH);
+      }
+    }
+  };
+
+  const drawDiamond = (ctx, cx, cy, size) => {
+    // Gem-cut diamond: flat crown top, angled sides, pointed pavilion bottom
+    const w = size;          // half-width at girdle (widest)
+    const crownW = w * 0.55; // half-width of flat top
+    const crownH = size * 0.55; // crown height (top section)
+    const pavilionH = size * 1.1; // pavilion height (bottom section)
+    const topY = cy - crownH - size * 0.1;
+    const girdleY = topY + crownH;
+    const bottomY = girdleY + pavilionH;
+
+    // Outer silhouette
+    ctx.beginPath();
+    ctx.moveTo(cx - crownW, topY);         // top-left
+    ctx.lineTo(cx + crownW, topY);         // top-right
+    ctx.lineTo(cx + w, girdleY);           // girdle-right
+    ctx.lineTo(cx, bottomY);               // bottom point
+    ctx.lineTo(cx - w, girdleY);           // girdle-left
+    ctx.closePath();
+    ctx.fillStyle = COLORS.diamond;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.diamondStroke;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Facet lines (white, subtle)
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
+    ctx.lineWidth = 1;
+
+    // Crown facets: lines from top corners to girdle edges
+    ctx.beginPath();
+    ctx.moveTo(cx - crownW, topY);
+    ctx.lineTo(cx - w * 0.2, girdleY);
+    ctx.moveTo(cx + crownW, topY);
+    ctx.lineTo(cx + w * 0.2, girdleY);
+    // Crown center vertical
+    ctx.moveTo(cx, topY);
+    ctx.lineTo(cx, girdleY);
+    ctx.stroke();
+
+    // Pavilion facets: lines from girdle to bottom point
+    ctx.beginPath();
+    ctx.moveTo(cx - w * 0.6, girdleY);
+    ctx.lineTo(cx, bottomY);
+    ctx.moveTo(cx + w * 0.6, girdleY);
+    ctx.lineTo(cx, bottomY);
+    ctx.stroke();
+
+    // Crown highlight rhombus
+    const hW = crownW * 0.45;
+    const hH = crownH * 0.55;
+    const hCy = topY + crownH * 0.45;
+    ctx.beginPath();
+    ctx.moveTo(cx, hCy - hH);
+    ctx.lineTo(cx + hW, hCy);
+    ctx.lineTo(cx, hCy + hH);
+    ctx.lineTo(cx - hW, hCy);
+    ctx.closePath();
+    ctx.fillStyle = COLORS.diamondHighlight;
+    ctx.globalAlpha = 0.35;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  };
+
+  const drawKey = (ctx, cx, cy, size) => {
+    // Ornate golden key matching reference image style
+    const bowR = size * 0.38;            // bow (head) outer radius
+    const bowCy = cy - size * 0.22;      // bow center Y
+    const holeR = bowR * 0.4;            // inner hole radius
+    const collarW = size * 0.28;         // collar width (wider than shaft)
+    const collarH = size * 0.08;         // collar height
+    const shaftW = size * 0.18;          // shaft width
+    const shaftTop = bowCy + bowR * 0.65;
+    const shaftBottom = cy + size * 0.58;
+    const toothW = size * 0.28;          // longest tooth width
+    const toothH = size * 0.09;          // tooth height
+    const toothGap = size * 0.04;        // gap between teeth
+
+    const strokeC = COLORS.doorBrownDark;
+    const fillC = COLORS.doorGold;
+
+    // --- Bow (outer ring) ---
+    ctx.beginPath();
+    ctx.arc(cx, bowCy, bowR, 0, Math.PI * 2);
+    ctx.fillStyle = fillC;
+    ctx.fill();
+    ctx.strokeStyle = strokeC;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // --- Bow inner hole ---
+    ctx.beginPath();
+    ctx.arc(cx, bowCy, holeR, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS.bg || "#080a0f";
+    ctx.fill();
+    ctx.strokeStyle = strokeC;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // --- Bow highlight (shine arc) ---
+    ctx.beginPath();
+    ctx.arc(cx, bowCy, bowR * 0.72, -Math.PI * 0.85, -Math.PI * 0.35);
+    ctx.strokeStyle = "rgba(255, 255, 220, 0.45)";
+    ctx.lineWidth = Math.max(1.5, size * 0.04);
+    ctx.lineCap = "round";
+    ctx.stroke();
+    ctx.lineCap = "butt";
+
+    // --- Collar (wider piece between bow and shaft) ---
+    ctx.fillStyle = fillC;
+    ctx.fillRect(cx - collarW / 2, shaftTop - collarH * 0.3, collarW, collarH);
+    ctx.strokeStyle = strokeC;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(cx - collarW / 2, shaftTop - collarH * 0.3, collarW, collarH);
+
+    // --- Shaft ---
+    const shaftL = cx - shaftW / 2;
+    const shaftLen = shaftBottom - shaftTop;
+    ctx.fillStyle = fillC;
+    ctx.fillRect(shaftL, shaftTop, shaftW, shaftLen);
+    ctx.strokeStyle = strokeC;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(shaftL, shaftTop, shaftW, shaftLen);
+
+    // --- Shaft center line (subtle detail) ---
+    ctx.beginPath();
+    ctx.moveTo(cx, shaftTop + collarH);
+    ctx.lineTo(cx, shaftBottom - toothH * 0.5);
+    ctx.strokeStyle = "rgba(139, 105, 20, 0.3)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // --- Teeth (3 stepped rectangles, right side of shaft bottom) ---
+    const teethX = cx + shaftW / 2 - 0.5;
+    const tooth3Y = shaftBottom - toothH;
+    const tooth2Y = tooth3Y - toothH - toothGap;
+    const tooth1Y = tooth2Y - toothH - toothGap;
+
+    ctx.fillStyle = fillC;
+    ctx.strokeStyle = strokeC;
+    ctx.lineWidth = 1.2;
+    ctx.lineJoin = "round";
+
+    // Tooth 1 (top, shortest)
+    ctx.fillRect(teethX, tooth1Y, toothW * 0.5, toothH);
+    ctx.strokeRect(teethX, tooth1Y, toothW * 0.5, toothH);
+    // Tooth 2 (middle)
+    ctx.fillRect(teethX, tooth2Y, toothW * 0.75, toothH);
+    ctx.strokeRect(teethX, tooth2Y, toothW * 0.75, toothH);
+    // Tooth 3 (bottom, longest)
+    ctx.fillRect(teethX, tooth3Y, toothW, toothH);
+    ctx.strokeRect(teethX, tooth3Y, toothW, toothH);
   };
 
   const draw = useCallback(() => {
@@ -76,55 +364,37 @@ export default function BoardCanvas({
       }
     }
 
+    // --- Walls (wood or stone) ---
     for (const key in walls) {
       const [rs, cs] = key.split(",").map(Number);
       if (rs < startR - 1 || rs > endR + 1 || cs < startC - 1 || cs > endC + 1) continue;
       const { sx, sy } = toScreen(cs * CELL_SIZE, rs * CELL_SIZE);
-      // Wood base
-      ctx.fillStyle = COLORS.wall;
-      ctx.fillRect(sx, sy, cellScreen, cellScreen);
-      // Wood grain lines (horizontal)
-      ctx.strokeStyle = COLORS.wallGrain;
-      ctx.lineWidth = Math.max(0.5, cellScreen * 0.015);
-      const grainSpacing = cellScreen / 5;
-      for (let i = 1; i < 5; i++) {
-        const gy = sy + grainSpacing * i;
-        ctx.beginPath();
-        ctx.moveTo(sx + 2, gy);
-        ctx.bezierCurveTo(sx + cellScreen * 0.3, gy - cellScreen * 0.02, sx + cellScreen * 0.7, gy + cellScreen * 0.02, sx + cellScreen - 2, gy);
-        ctx.stroke();
+      const texture = walls[key];
+      if (texture === "stone") {
+        drawStoneWall(ctx, sx, sy, cellScreen);
+      } else {
+        drawWoodWall(ctx, sx, sy, cellScreen);
       }
-      // Light bevel on top and left
-      ctx.fillStyle = COLORS.wallHighlight;
-      ctx.fillRect(sx, sy, cellScreen, Math.max(1, cellScreen * 0.07));
-      ctx.fillRect(sx, sy, Math.max(1, cellScreen * 0.07), cellScreen);
-      // Dark shadow on bottom and right
-      ctx.fillStyle = "rgba(30, 20, 10, 0.25)";
-      ctx.fillRect(sx, sy + cellScreen - Math.max(1, cellScreen * 0.07), cellScreen, Math.max(1, cellScreen * 0.07));
-      ctx.fillRect(sx + cellScreen - Math.max(1, cellScreen * 0.07), sy, Math.max(1, cellScreen * 0.07), cellScreen);
-      // Outer border
-      ctx.strokeStyle = COLORS.wallStroke;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(sx + 0.5, sy + 0.5, cellScreen - 1, cellScreen - 1);
     }
 
+    // --- Doors (gold) ---
+    for (const door of doors) {
+      const { r, c } = door.gridPos;
+      const { sx, sy } = toScreen(c * CELL_SIZE, r * CELL_SIZE);
+      drawDoor(ctx, door, sx, sy, cellScreen);
+    }
+
+    // --- Loot (diamonds + keys) ---
     for (const item of items) {
       if (drag && drag.type === "item" && drag.payload.id === item.id) continue;
       const { sx, sy } = toScreen(item.gridPos.c * CELL_SIZE, item.gridPos.r * CELL_SIZE);
       const cx = sx + cellScreen / 2;
       const cy = sy + cellScreen / 2;
-      const s = cellScreen * 0.3;
-      ctx.fillStyle = COLORS.itemBg;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - s);
-      ctx.lineTo(cx + s, cy);
-      ctx.lineTo(cx, cy + s);
-      ctx.lineTo(cx - s, cy);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = COLORS.item;
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      if (item.itemType === "key") {
+        drawKey(ctx, cx, cy, cellScreen * 0.55);
+      } else {
+        drawDiamond(ctx, cx, cy, cellScreen * 0.38);
+      }
     }
 
     for (const piece of polyPieces) {
@@ -178,7 +448,7 @@ export default function BoardCanvas({
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(data.tokenIcon, cx, cy);
-        drawFacingArrow(ctx, cx, cy, radius, facingAngle, data.color);
+        drawFacingArrow(ctx, cx, cy, radius, facingAngle, data.darkerColor);
       } else {
         ctx.fillStyle = "rgba(255,68,68,0.25)";
         ctx.fill();
@@ -189,8 +459,8 @@ export default function BoardCanvas({
         ctx.font = `${Math.round(cellScreen * 0.38)}px sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("☠", cx, cy);
-        drawFacingArrow(ctx, cx, cy, radius, facingAngle, COLORS.enemy);
+        ctx.fillText("\u2620", cx, cy);
+        drawFacingArrow(ctx, cx, cy, radius, facingAngle, COLORS.enemyDark);
       }
     }
 
@@ -201,7 +471,7 @@ export default function BoardCanvas({
       const radius = cellScreen * 0.38;
       const facingAngle = (placingUnit.facing || 0) * (Math.PI / 2);
       const color = placingUnit.isPlayer ? CLASS_DATA[placingUnit.class]?.color || "#fff" : COLORS.enemy;
-      ctx.globalAlpha = 0.5;
+      const arrowColor = placingUnit.isPlayer ? CLASS_DATA[placingUnit.class]?.darkerColor || "#666" : COLORS.enemyDark;
       ctx.beginPath();
       ctx.arc(cx, cy, radius, 0, Math.PI * 2);
       ctx.strokeStyle = color;
@@ -209,8 +479,7 @@ export default function BoardCanvas({
       ctx.setLineDash([4, 4]);
       ctx.stroke();
       ctx.setLineDash([]);
-      drawFacingArrow(ctx, cx, cy, radius, facingAngle, color);
-      ctx.globalAlpha = 1;
+      drawFacingArrow(ctx, cx, cy, radius, facingAngle, arrowColor);
     }
 
     if (placingPiece && placingPiece.snapCells) {
@@ -243,7 +512,7 @@ export default function BoardCanvas({
         ctx.setLineDash([]);
       }
     }
-  }, [camera, board, walls, polyPieces, items, playerUnits, enemyUnits, drag, placingPiece, placingUnit]);
+  }, [camera, board, walls, polyPieces, items, doors, playerUnits, enemyUnits, drag, placingPiece, placingUnit]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -329,7 +598,8 @@ export default function BoardCanvas({
         }
       }
 
-      if (wallPaintMode !== null) {
+      // Only paint walls while mouse is held down and no object is being placed/dragged
+      if (isPaintingRef.current && wallPaintMode !== null && !placingPiece && !placingUnit && !drag) {
         const { wx, wy } = screenToWorld(e.clientX, e.clientY, camera, canvas);
         const grid = worldToGrid(wx, wy);
         if (grid.r >= 0 && grid.r < board.rows && grid.c >= 0 && grid.c < board.cols) {
@@ -395,6 +665,19 @@ export default function BoardCanvas({
 
       if (!inBounds) return;
 
+      // If a paint mode is active and not holding another object, paint on click
+      if (wallPaintMode && !placingPiece && !placingUnit && !drag) {
+        isPaintingRef.current = true;
+        const key = `${grid.r},${grid.c}`;
+        if (walls[key]) {
+          // Clicking existing wall removes it
+          dispatch({ type: "SET_WALL", r: grid.r, c: grid.c, value: false });
+        } else {
+          dispatch({ type: "SET_WALL", r: grid.r, c: grid.c, value: wallPaintMode });
+        }
+        return;
+      }
+
       const allBoardUnits = [
         ...playerUnits.filter((u) => u.gridPos).map((u) => ({ ...u, isPlayer: true })),
         ...enemyUnits.filter((u) => u.gridPos).map((u) => ({ ...u, isPlayer: false })),
@@ -435,17 +718,34 @@ export default function BoardCanvas({
         return;
       }
 
-      const isWall = !!walls[`${grid.r},${grid.c}`];
-      setWallPaintMode(!isWall);
-      dispatch({ type: "TOGGLE_WALL", r: grid.r, c: grid.c });
+      // Hit door — pick up for repositioning
+      const hitDoor = doors.find((d) => {
+        const cells = getDoorCells(d);
+        return cells.some((cell) => cell.r === grid.r && cell.c === grid.c);
+      });
+      if (hitDoor) {
+        dispatch({ type: "REMOVE_DOOR", id: hitDoor.id });
+        const doorType = hitDoor.doorType || "closed";
+        const offsets = hitDoor.orientation === "horizontal"
+          ? [{ dr: 0, dc: 0 }, { dr: 0, dc: 1 }]
+          : [{ dr: 0, dc: 0 }, { dr: 1, dc: 0 }];
+        setPlacingPiece({
+          shape: doorType === "open" ? "door-open" : "door-closed",
+          color: "door",
+          offsets,
+          snapCells: getDoorCells(hitDoor),
+          snapAnchor: hitDoor.gridPos,
+        });
+        return;
+      }
     },
-    [camera, board, walls, playerUnits, enemyUnits, polyPieces, items, placingPiece, placingUnit, dispatch, setDrag, setPlacingPiece, setPlacingUnit, setWallPaintMode]
+    [camera, board, walls, playerUnits, enemyUnits, polyPieces, items, doors, placingPiece, placingUnit, wallPaintMode, dispatch, setDrag, setPlacingPiece, setPlacingUnit, setWallPaintMode]
   );
 
   const handleMouseUp = useCallback(
     (e) => {
       midDragRef.current = null;
-      setWallPaintMode(null);
+      isPaintingRef.current = false;
 
       if (!drag) return;
       const canvas = canvasRef.current;
@@ -483,7 +783,7 @@ export default function BoardCanvas({
 
       setDrag(null);
     },
-    [drag, camera, board, walls, dispatch, setDrag, setWallPaintMode]
+    [drag, camera, board, walls, dispatch, setDrag]
   );
 
   const handleContextMenu = useCallback(
@@ -506,9 +806,22 @@ export default function BoardCanvas({
           dispatch({ type: "MOVE_POLY", id: drag.payload.id, cells: drag.payload.cells, anchor: drag.payload.anchor });
         }
         setDrag(null);
+        return;
+      }
+      // Right-click on door to toggle open/close
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const { wx, wy } = screenToWorld(e.clientX, e.clientY, camera, canvas);
+      const grid = worldToGrid(wx, wy);
+      const hitDoor = doors.find((d) => {
+        const cells = getDoorCells(d);
+        return cells.some((cell) => cell.r === grid.r && cell.c === grid.c);
+      });
+      if (hitDoor) {
+        dispatch({ type: "TOGGLE_DOOR", id: hitDoor.id });
       }
     },
-    [placingUnit, placingPiece, drag, dispatch, setDrag, setPlacingPiece, setPlacingUnit]
+    [placingUnit, placingPiece, drag, doors, camera, dispatch, setDrag, setPlacingPiece, setPlacingUnit]
   );
 
   const handleKeyDown = useCallback(
@@ -537,8 +850,9 @@ export default function BoardCanvas({
         return;
       }
       if (e.key === "[") {
+        // Counter-clockwise for units, rotate for pieces
         if (placingUnit) {
-          setPlacingUnit((prev) => prev ? { ...prev, facing: ((prev.facing || 0) + 1) % 4 } : prev);
+          setPlacingUnit((prev) => prev ? { ...prev, facing: ((prev.facing || 0) + 3) % 4 } : prev);
         }
         if (placingPiece) {
           setPlacingPiece((prev) => {
@@ -562,6 +876,10 @@ export default function BoardCanvas({
         }
       }
       if (e.key === "]") {
+        // Clockwise for units, flip for pieces
+        if (placingUnit) {
+          setPlacingUnit((prev) => prev ? { ...prev, facing: ((prev.facing || 0) + 1) % 4 } : prev);
+        }
         if (placingPiece) {
           setPlacingPiece((prev) => {
             if (!prev) return prev;
@@ -613,7 +931,7 @@ export default function BoardCanvas({
       onMouseDown={handleMouseDown}
       onMouseUp={handleMouseUp}
       onContextMenu={handleContextMenu}
-      style={{ position: "fixed", top: 0, left: 0, width: "100%", height: "100%", zIndex: 1, cursor: placingUnit ? "crosshair" : placingPiece ? "crosshair" : drag ? "grabbing" : "default" }}
+      style={{ position: "fixed", top: 0, left: 0, width: "100%", height: "100%", zIndex: 1, cursor: placingUnit || placingPiece || drag ? "none" : "default" }}
     />
   );
 }
